@@ -146,7 +146,12 @@ async def _run_demo(goal: str, starting_url: str, headless: bool, delay: float) 
 
         async def take_screenshot(name: str) -> str:
             path = reports_dir / f"demo_{name}.png"
-            await page.screenshot(path=str(path), full_page=False)
+            try:
+                await asyncio.sleep(1)
+                await page.screenshot(path=str(path), full_page=False, timeout=10000)
+            except Exception:
+                console.print(f"  [yellow]⚠[/yellow]  Screenshot skipped (page still loading)")
+                return "(skipped)"
             return str(path)
 
         # ── Step 1: Open Wikipedia ──
@@ -181,7 +186,11 @@ async def _run_demo(goal: str, starting_url: str, headless: bool, delay: float) 
         # ── Step 4: Submit search ──
         await log_step("Submitting search")
         await page.keyboard.press("Enter")
-        await page.wait_for_load_state("domcontentloaded", timeout=10000)
+        try:
+            await page.wait_for_load_state("networkidle", timeout=15000)
+        except Exception:
+            await page.wait_for_load_state("domcontentloaded", timeout=10000)
+        await asyncio.sleep(2)  # Extra wait for page to fully render
         result_title = await page.title()
         result_url = page.url
         console.print(f"  [green]✓[/green] Navigated to: [bold]{result_title}[/bold]")
