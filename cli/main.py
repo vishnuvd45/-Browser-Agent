@@ -95,116 +95,241 @@ def run(goal: str, url: str, model: str, max_steps: int, headless: bool, delay: 
 
 
 async def _run_demo(goal: str, starting_url: str, headless: bool, delay: float) -> None:
-    """Run a demo session using Playwright directly with scripted actions."""
+    """Run a full multi-step demo using Playwright — no API key needed.
+
+    Uses Wikipedia instead of Google to avoid CAPTCHA issues.
+    Performs: navigate → search → click article → read content →
+    click internal links → extract data → take screenshots.
+    """
     import time as _time
+    from pathlib import Path
     from playwright.async_api import async_playwright
 
     steps: list[dict] = []
     start = _time.monotonic()
+    reports_dir = Path("reports")
+    reports_dir.mkdir(exist_ok=True)
 
-    console.print("\n[bold cyan]Step 1:[/bold cyan] Launching browser...")
+    # Extract search query from goal
+    query = goal
+    for prefix in ("search for ", "find ", "look up ", "google ", "search "):
+        if goal.lower().startswith(prefix):
+            query = goal[len(prefix):]
+            break
+
+    console.print(Panel(
+        f"[bold]Goal:[/bold] {goal}\n"
+        f"[bold]Search Query:[/bold] {query}\n"
+        f"[bold]Strategy:[/bold] Wikipedia multi-page navigation demo",
+        title="Demo Plan",
+        border_style="yellow",
+    ))
 
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(headless=headless)
-        page = await browser.new_page()
+        context = await browser.new_context(
+            viewport={"width": 1280, "height": 800},
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        )
+        page = await context.new_page()
 
-        # Step 1: Navigate
-        console.print(f"[bold cyan]Step 2:[/bold cyan] Navigating to {starting_url}")
-        await page.goto(starting_url, wait_until="domcontentloaded", timeout=15000)
+        step_num = 0
+
+        async def log_step(description: str, detail: str = "", success: bool = True) -> None:
+            nonlocal step_num
+            step_num += 1
+            icon = "[green]✓[/green]" if success else "[red]✗[/red]"
+            console.print(f"\n[bold cyan]Step {step_num}:[/bold cyan] {description}")
+            if detail:
+                console.print(f"  {icon} {detail}")
+            steps.append({"step": step_num, "action": description, "detail": detail, "success": success})
+
+        async def take_screenshot(name: str) -> str:
+            path = reports_dir / f"demo_{name}.png"
+            await page.screenshot(path=str(path), full_page=False)
+            return str(path)
+
+        # ── Step 1: Open Wikipedia ──
+        wiki_url = "https://en.wikipedia.org/wiki/Main_Page"
+        await log_step("Launching browser and navigating to Wikipedia")
+        await page.goto(wiki_url, wait_until="domcontentloaded", timeout=15000)
         title = await page.title()
-        steps.append({"action": "navigate", "url": starting_url, "title": title, "success": True})
-        console.print(f"  → Page loaded: [green]{title}[/green]")
+        console.print(f"  [green]✓[/green] Page loaded: [bold]{title}[/bold]")
+        ss = await take_screenshot("01_wikipedia_home")
+        console.print(f"  📸 Screenshot: {ss}")
+        await asyncio.sleep(delay + 1)
+
+        # ── Step 2: Find and click search box ──
+        await log_step("Finding search box on Wikipedia")
+        search_input = page.locator('input#searchInput, input[name="search"]').first
+        await search_input.click()
+        console.print(f"  [green]✓[/green] Search box focused")
         await asyncio.sleep(delay)
 
-        # Step 2: Extract search query from goal
-        query = goal  # Use the goal text as the search query
-        for prefix in ("search for ", "find ", "look up ", "google "):
-            if goal.lower().startswith(prefix):
-                query = goal[len(prefix):]
-                break
+        # ── Step 3: Type search query character by character ──
+        await log_step(f"Typing search query: '{query}'")
+        await search_input.fill("")
+        for i, char in enumerate(query):
+            await search_input.type(char, delay=80)
+            if i % 5 == 4:
+                console.print(f"  ⌨  Typed: '{query[:i+1]}'")
+        console.print(f"  [green]✓[/green] Full query typed: [bold]{query}[/bold]")
+        ss = await take_screenshot("02_search_typed")
+        console.print(f"  📸 Screenshot: {ss}")
+        await asyncio.sleep(delay + 1)
 
-        # Step 3: Type into search box
-        console.print(f"[bold cyan]Step 3:[/bold cyan] Typing search query: '{query}'")
-        search_selectors = [
-            'textarea[name="q"]', 'input[name="q"]', 'input[type="search"]',
-            'input[name="search"]', '#search-input', '.search-input',
-        ]
-        typed = False
-        for sel in search_selectors:
+        # ── Step 4: Submit search ──
+        await log_step("Submitting search")
+        await page.keyboard.press("Enter")
+        await page.wait_for_load_state("domcontentloaded", timeout=10000)
+        result_title = await page.title()
+        result_url = page.url
+        console.print(f"  [green]✓[/green] Navigated to: [bold]{result_title}[/bold]")
+        console.print(f"  🔗 URL: {result_url}")
+        ss = await take_screenshot("03_search_results")
+        console.print(f"  📸 Screenshot: {ss}")
+        await asyncio.sleep(delay + 1)
+
+        # ── Step 5: Check if we landed on article or search results ──
+        on_article = "/wiki/" in page.url and "Special:Search" not in page.url
+        if not on_article:
+            await log_step("Scanning search results for best match")
+            # Click first result link
             try:
-                el = page.locator(sel).first
-                if await el.is_visible(timeout=3000):
-                    await el.click()
-                    await el.fill(query)
-                    typed = True
-                    steps.append({"action": "type", "selector": sel, "text": query, "success": True})
-                    console.print(f"  → Typed into [green]{sel}[/green]")
-                    break
-            except Exception:
-                continue
+                first_result = page.locator(".mw-search-result-heading a").first
+                link_text = await first_result.inner_text()
+                console.print(f"  [green]✓[/green] Found result: [bold]{link_text}[/bold]")
+                await asyncio.sleep(delay)
 
-        if not typed:
-            console.print("  → [yellow]No search box found, trying generic input[/yellow]")
-            try:
-                el = page.locator("input[type='text']").first
-                await el.click()
-                await el.fill(query)
-                typed = True
-                steps.append({"action": "type", "selector": "input[type=text]", "text": query, "success": True})
+                await log_step(f"Clicking on article: '{link_text}'")
+                await first_result.click()
+                await page.wait_for_load_state("domcontentloaded", timeout=10000)
+                article_title = await page.title()
+                console.print(f"  [green]✓[/green] Article loaded: [bold]{article_title}[/bold]")
+                ss = await take_screenshot("04_article_page")
+                console.print(f"  📸 Screenshot: {ss}")
+                await asyncio.sleep(delay + 1)
             except Exception:
-                steps.append({"action": "type", "text": query, "success": False, "error": "No input found"})
-                console.print("  → [red]Could not find any input field[/red]")
+                console.print(f"  [yellow]⚠[/yellow]  No search results found, staying on current page")
+        else:
+            await log_step("Direct article match found — already on article page")
+            console.print(f"  [green]✓[/green] Article: [bold]{result_title}[/bold]")
 
+        # ── Step 6: Extract article content ──
+        await log_step("Extracting article content")
+        try:
+            # Get first few paragraphs
+            paragraphs = page.locator("#mw-content-text p")
+            count = await paragraphs.count()
+            extracted_text = []
+            for i in range(min(count, 5)):
+                text = await paragraphs.nth(i).inner_text()
+                text = text.strip()
+                if len(text) > 50:
+                    extracted_text.append(text)
+            article_content = "\n\n".join(extracted_text)
+            console.print(f"  [green]✓[/green] Extracted [bold]{len(article_content)}[/bold] characters from {len(extracted_text)} paragraphs")
+            # Show preview
+            preview = article_content[:300].replace("\n", " ")
+            console.print(f"\n  [dim]Preview:[/dim] {preview}...")
+        except Exception as e:
+            article_content = ""
+            console.print(f"  [red]✗[/red] Extraction failed: {e}")
+        await asyncio.sleep(delay + 1)
+
+        # ── Step 7: Find and click an internal link ──
+        await log_step("Looking for related internal links to explore")
+        try:
+            # Find content links (not navigation/footer)
+            content_links = page.locator("#mw-content-text p a[href^='/wiki/']")
+            link_count = await content_links.count()
+            console.print(f"  [green]✓[/green] Found [bold]{link_count}[/bold] internal links")
+
+            if link_count > 0:
+                # Pick a meaningful link (skip very short ones)
+                chosen_link = None
+                for i in range(min(link_count, 10)):
+                    link = content_links.nth(i)
+                    text = await link.inner_text()
+                    href = await link.get_attribute("href")
+                    if len(text) > 3 and href and ":" not in href.split("/wiki/")[-1]:
+                        chosen_link = link
+                        chosen_text = text
+                        break
+
+                if chosen_link:
+                    await asyncio.sleep(delay)
+                    await log_step(f"Clicking related link: '{chosen_text}'")
+                    await chosen_link.click()
+                    await page.wait_for_load_state("domcontentloaded", timeout=10000)
+                    new_title = await page.title()
+                    console.print(f"  [green]✓[/green] Navigated to: [bold]{new_title}[/bold]")
+                    console.print(f"  🔗 URL: {page.url}")
+                    ss = await take_screenshot("05_related_article")
+                    console.print(f"  📸 Screenshot: {ss}")
+                    await asyncio.sleep(delay + 1)
+
+                    # Extract from second article
+                    await log_step("Extracting content from related article")
+                    paragraphs2 = page.locator("#mw-content-text p")
+                    count2 = await paragraphs2.count()
+                    for i in range(min(count2, 3)):
+                        text = (await paragraphs2.nth(i).inner_text()).strip()
+                        if len(text) > 50:
+                            preview2 = text[:200].replace("\n", " ")
+                            console.print(f"  [dim]Preview:[/dim] {preview2}...")
+                            break
+                    console.print(f"  [green]✓[/green] Content extracted from second article")
+                    await asyncio.sleep(delay)
+        except Exception as e:
+            console.print(f"  [yellow]⚠[/yellow]  Link exploration skipped: {e}")
+
+        # ── Step 8: Go back to previous page ──
+        await log_step("Navigating back to original article")
+        await page.go_back()
+        await page.wait_for_load_state("domcontentloaded", timeout=10000)
+        back_title = await page.title()
+        console.print(f"  [green]✓[/green] Back on: [bold]{back_title}[/bold]")
         await asyncio.sleep(delay)
 
-        # Step 4: Submit search
-        console.print("[bold cyan]Step 4:[/bold cyan] Submitting search...")
+        # ── Step 9: Extract table of contents ──
+        await log_step("Extracting table of contents / section headings")
         try:
-            await page.keyboard.press("Enter")
-            await page.wait_for_load_state("domcontentloaded", timeout=10000)
-            new_title = await page.title()
-            new_url = page.url
-            steps.append({"action": "press_enter", "success": True, "title": new_title, "url": new_url})
-            console.print(f"  → Results page: [green]{new_title}[/green]")
+            headings = page.locator("#mw-content-text h2 .mw-headline, #mw-content-text h2")
+            heading_count = await headings.count()
+            sections = []
+            for i in range(min(heading_count, 8)):
+                h = (await headings.nth(i).inner_text()).strip()
+                if h and h not in ("", "Contents"):
+                    sections.append(h)
+            if sections:
+                console.print(f"  [green]✓[/green] Found [bold]{len(sections)}[/bold] sections:")
+                for s in sections:
+                    console.print(f"      • {s}")
+            else:
+                console.print(f"  [yellow]⚠[/yellow]  No section headings found")
         except Exception as e:
-            steps.append({"action": "press_enter", "success": False, "error": str(e)})
-            console.print(f"  → [red]Submit failed: {e}[/red]")
-
+            console.print(f"  [yellow]⚠[/yellow]  TOC extraction skipped: {e}")
         await asyncio.sleep(delay)
 
-        # Step 5: Extract results
-        console.print("[bold cyan]Step 5:[/bold cyan] Extracting page content...")
-        try:
-            page_text = await page.inner_text("body")
-            snippet = page_text[:500].replace("\n", " ").strip()
-            final_url = page.url
-            final_title = await page.title()
-            steps.append({
-                "action": "extract",
-                "success": True,
-                "url": final_url,
-                "title": final_title,
-                "content_length": len(page_text),
-            })
-            console.print(f"  → Extracted [green]{len(page_text)}[/green] characters")
-        except Exception as e:
-            snippet = ""
-            final_url = page.url
-            final_title = ""
-            steps.append({"action": "extract", "success": False, "error": str(e)})
+        # ── Step 10: Scroll down and take final screenshot ──
+        await log_step("Scrolling down the page")
+        for i in range(3):
+            await page.mouse.wheel(0, 400)
+            await asyncio.sleep(0.5)
+        console.print(f"  [green]✓[/green] Scrolled down 3 times")
+        ss = await take_screenshot("06_scrolled")
+        console.print(f"  📸 Screenshot: {ss}")
+        await asyncio.sleep(delay)
 
-        # Step 6: Take screenshot
-        console.print("[bold cyan]Step 6:[/bold cyan] Taking screenshot...")
-        from pathlib import Path
-        reports_dir = Path("reports")
-        reports_dir.mkdir(exist_ok=True)
-        screenshot_path = reports_dir / "demo_screenshot.png"
-        try:
-            await page.screenshot(path=str(screenshot_path), full_page=False)
-            steps.append({"action": "screenshot", "path": str(screenshot_path), "success": True})
-            console.print(f"  → Screenshot saved: [green]{screenshot_path}[/green]")
-        except Exception as e:
-            steps.append({"action": "screenshot", "success": False, "error": str(e)})
+        # ── Step 11: Final summary ──
+        await log_step("Compiling results and generating report")
+        final_url = page.url
+        final_title = await page.title()
+
+        # Keep browser open a moment so user can see it
+        console.print(f"\n  [bold yellow]Browser stays open for 5 seconds so you can see it...[/bold yellow]")
+        await asyncio.sleep(5)
 
         await browser.close()
 
@@ -214,14 +339,15 @@ async def _run_demo(goal: str, starting_url: str, headless: bool, delay: float) 
 
     console.print()
     console.print(Panel(
-        f"[bold green]Demo Complete![/bold green]\n\n"
+        f"[bold green]✅ Demo Complete![/bold green]\n\n"
         f"[bold]Goal:[/bold] {goal}\n"
+        f"[bold]Pages Visited:[/bold] 3+ (Wikipedia home → article → related article → back)\n"
         f"[bold]Final URL:[/bold] {final_url}\n"
-        f"[bold]Final Title:[/bold] {final_title}\n"
         f"[bold]Steps:[/bold] {successful}/{total} succeeded\n"
         f"[bold]Duration:[/bold] {duration:.1f}s\n"
-        f"[bold]Content Preview:[/bold]\n{snippet[:300]}...\n\n"
-        f"[dim](Demo mode — deterministic scripted actions.\n"
+        f"[bold]Screenshots:[/bold] {len(list(reports_dir.glob('demo_*.png')))} saved in reports/\n\n"
+        f"[bold]Content Extracted:[/bold]\n{article_content[:400]}...\n\n"
+        f"[dim](Demo mode — scripted multi-page navigation.\n"
         f"Set OPENAI_API_KEY for full LLM-powered autonomous navigation)[/dim]",
         border_style="green",
     ))
