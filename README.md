@@ -1,127 +1,127 @@
-# Autonomous Browser Agent
+# 🌐 Autonomous Browser Agent
+
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white)](https://python.org)
+[![Playwright](https://img.shields.io/badge/Playwright-Chromium-2ead33?logo=playwright&logoColor=white)](https://playwright.dev)
+[![FastAPI](https://img.shields.io/badge/FastAPI-REST_API-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **Goal-driven web navigation powered by LLM decision-making.**
 
-An autonomous agent that takes a natural language goal and navigates through real web pages — clicking, typing, scrolling, and reading — until the goal is met. It uses an LLM (GPT-4o) to decide each action based on the current page state, with built-in safety guardrails, loop detection, and full execution tracing.
+Give the agent a natural language goal — it opens a real browser and autonomously navigates, clicks, types, scrolls, and reads until the goal is met. Every decision is made by an LLM reasoning over a simplified view of the page, with built-in safety guardrails, loop detection, and full execution tracing.
 
-## Architecture
+---
 
-```mermaid
-graph TD
-    A[User Goal] --> B[Goal Decomposition]
-    B --> C[Agent Loop]
-    
-    subgraph "Agent Loop"
-        C --> D[Get Page State]
-        D --> E[DOM Parser]
-        D --> F[Screenshot]
-        E --> G[LLM Decision Engine]
-        F --> G
-        G --> H{Action Type}
-        H -->|click| I[Click Element]
-        H -->|type| J[Type Text]
-        H -->|scroll| K[Scroll Page]
-        H -->|navigate| L[Go to URL]
-        H -->|extract| M[Extract Data]
-        H -->|done| N[Goal Complete]
-        I --> O[Safety Validator]
-        J --> O
-        K --> O
-        L --> O
-        M --> O
-        O -->|safe| P[Execute via Playwright]
-        O -->|blocked| Q[Log & Skip]
-        P --> R[Record Result]
-        Q --> R
-        R --> S{Goal Met?}
-        S -->|no| D
-        S -->|yes| N
-    end
-    
-    N --> T[Generate Report]
-    T --> U[HTML Report + Trace JSON]
-```
+## How It Works
+
+<p align="center">
+  <img src="images/agent_loop.png" alt="Agent Decision Loop" width="750"/>
+</p>
+
+The agent runs a continuous **observe → decide → act → check** loop:
+
+1. **Observe** — Playwright captures the page DOM and simplifies it into numbered interactive elements
+2. **Decide** — The LLM receives the goal, page state, and action history, then picks the next action with chain-of-thought reasoning
+3. **Execute** — The action (click, type, scroll, navigate, extract) passes through safety validation before execution
+4. **Check** — The goal tracker evaluates whether the objective has been met; if not, the loop continues
+
+---
+
+## Screenshots
+
+### Demo Execution (Steps 1–5)
+<p align="center">
+  <img src="images/demo_run.png" alt="Demo Run — Steps 1 through 5" width="750"/>
+</p>
+
+### Multi-Page Navigation (Steps 6–11)
+<p align="center">
+  <img src="images/agent_steps.png" alt="Agent navigating across multiple pages" width="750"/>
+</p>
+
+### Goal Complete — Final Report
+<p align="center">
+  <img src="images/goal_complete.png" alt="Goal complete summary with metrics" width="750"/>
+</p>
+
+---
 
 ## Features
 
-- **Natural Language Goals**: Describe what you want in plain English
-- **Real Browser Automation**: Full Playwright-based browser control (Chromium)
-- **Intelligent DOM Parsing**: Converts complex HTML into simplified, numbered interactive elements
-- **LLM Decision Engine**: Chain-of-thought reasoning for each navigation step
-- **Goal Decomposition**: Breaks complex goals into manageable sub-goals
-- **Loop Detection**: Detects and breaks repeated actions and page revisits
-- **Progress Tracking**: Estimates completion percentage with stall detection
-- **Safety Guardrails**: URL allow/blocklists, sensitive field protection, rate limiting
-- **Full Observability**: Screenshots at every step, action trace, HTML session reports
-- **Multiple Interfaces**: CLI, REST API (FastAPI), and Web UI (Streamlit)
-- **Extensible**: Easy to add custom actions, safety rules, and LLM providers
+- **Natural Language Goals** — Describe what you want in plain English
+- **Real Browser Automation** — Full Playwright-based Chromium control (headed or headless)
+- **Intelligent DOM Simplification** — Converts complex HTML into numbered interactive elements for LLM consumption
+- **LLM Decision Engine** — Chain-of-thought reasoning at every navigation step
+- **Multi-Page Navigation** — Follows links across pages, navigates back, explores related content
+- **Loop Detection** — Detects and breaks repeated actions and page revisit cycles
+- **Goal Progress Tracking** — Estimates completion percentage with stall detection
+- **Safety Guardrails** — URL allow/blocklists, sensitive field protection, rate limiting
+- **Full Observability** — Screenshots at every step, action trace JSON, HTML session reports
+- **Multiple Interfaces** — CLI, REST API (FastAPI), and Web UI (Streamlit)
+- **Demo Mode** — Run without an API key to see the agent in action
+
+---
 
 ## Quick Start
 
 ### Prerequisites
 
 - Python 3.10+
-- An OpenAI API key
+- (Optional) OpenAI API key for full autonomous mode
 
 ### Installation
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-username/browser-agent.git
-cd browser-agent
+git clone https://github.com/vishnuvd45/-Browser-Agent.git
+cd -Browser-Agent
 
 # Create virtual environment
 python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+source venv/bin/activate  # Windows: venv\Scripts\activate
 
 # Install dependencies
 pip install -e ".[dev]"
 
-# Install Playwright browsers
+# Install Playwright browser
 playwright install chromium
-
-# Configure environment
-cp .env.example .env
-# Edit .env and add your OPENAI_API_KEY
 ```
 
-### Run Your First Agent
+### Run the Demo (No API Key Required)
 
 ```bash
-# Using the CLI
-python -m cli.main run "Find the population of Tokyo on Wikipedia" --url https://en.wikipedia.org
-
-# Or in Python
-python -c "
-import asyncio
-from src.agent import BrowserAgent
-
-async def main():
-    agent = BrowserAgent(model='gpt-4o', headless=True, max_steps=20)
-    result = await agent.run(
-        goal='Go to Wikipedia and find the population of Tokyo',
-        starting_url='https://en.wikipedia.org'
-    )
-    print(f'Success: {result.success}')
-    print(f'Result: {result.result}')
-    print(f'Report: {result.report_path}')
-
-asyncio.run(main())
-"
+# Watch the agent navigate Wikipedia in a real browser
+python -m cli.main run --demo --headed "Search for artificial intelligence"
 ```
+
+The browser opens, navigates to Wikipedia, types the search query character by character, reads the article, clicks a related link, navigates back, extracts section headings, scrolls down — all autonomously across **11 steps in ~30 seconds**.
+
+### Full Autonomous Mode (API Key Required)
+
+```bash
+# Set your API key
+export OPENAI_API_KEY="sk-..."
+
+# Run with any goal
+python -m cli.main run "Find the population of Tokyo on Wikipedia" --headed
+
+# Run headless
+python -m cli.main run "Extract the top 5 trending repos on GitHub"
+```
+
+---
 
 ## Usage
 
 ### CLI
 
 ```bash
-# Basic usage
-python -m cli.main run "Search for Python tutorials on Google" --url https://www.google.com
+# Basic usage with a goal
+python -m cli.main run "Search for Python tutorials on Google"
 
 # Headed mode (see the browser)
 python -m cli.main run "Find the weather in NYC" --headed --max-steps 30
 
-# With domain restrictions
+# With a starting URL
 python -m cli.main run "Find the latest Python release" --url https://python.org
 
 # Show configuration
@@ -143,20 +143,17 @@ async def main():
         headless=False,       # Watch the browser
         max_steps=50,
         action_delay=1.0,     # Seconds between actions
-        blocked_domains=["ads.example.com"],
     )
 
     result = await agent.run(
-        goal="Find the cheapest flight from NYC to London on January 15",
+        goal="Find the cheapest flight from NYC to London",
         starting_url="https://www.google.com/flights",
     )
 
     print(f"Success: {result.success}")
     print(f"Result: {result.result}")
-    print(f"Extracted: {result.extracted_data}")
     print(f"Steps: {result.steps_taken}")
     print(f"Duration: {result.duration_seconds:.1f}s")
-    print(f"Report: {result.report_path}")
 
 asyncio.run(main())
 ```
@@ -167,52 +164,48 @@ asyncio.run(main())
 # Start the server
 python -m cli.main serve
 
-# Send a request
+# Send a goal
 curl -X POST http://localhost:8000/run \
   -H "Content-Type: application/json" \
-  -d '{
-    "goal": "Find the population of Tokyo on Wikipedia",
-    "starting_url": "https://en.wikipedia.org",
-    "max_steps": 20
-  }'
-
-# View a session report
-open http://localhost:8000/report/{session_id}
+  -d '{"goal": "Find the population of Tokyo on Wikipedia", "max_steps": 20}'
 ```
 
-### Streamlit UI
+### Streamlit Web UI
 
 ```bash
 streamlit run ui/app.py
 ```
 
-The web UI provides:
-- Goal input with quick examples
-- Live screenshot display during execution
-- Step-by-step action log with reasoning
-- Progress indicator
-- Configuration sidebar (model, max steps, safety settings)
-- Final result and extracted data display
+---
 
-## Examples
+## Architecture
 
-| Example | Description | File |
-|---------|-------------|------|
-| Wikipedia Search | Search Wikipedia and extract information | `examples/search_wikipedia.py` |
-| Product Finder | Find a product on a shopping site | `examples/find_product.py` |
-| Form Filler | Fill out a multi-field form | `examples/fill_form.py` |
-| Data Extraction | Extract structured data from Hacker News | `examples/extract_data.py` |
-
-Run any example:
-```bash
-python -m examples.search_wikipedia
+```
+                    ┌─────────────────────────────────────────┐
+                    │              BrowserAgent               │
+                    │            (src/agent.py)                │
+                    └──────────────┬──────────────────────────┘
+                                   │
+            ┌──────────────────────┼──────────────────────┐
+            ▼                      ▼                      ▼
+   ┌─────────────────┐  ┌──────────────────┐  ┌──────────────────┐
+   │  Browser Layer   │  │   LLM Engine     │  │  Goal Manager    │
+   │  controller.py   │  │  decision_engine │  │   manager.py     │
+   │  dom_parser.py   │  │   prompts.py     │  │   detector.py    │
+   │  actions.py      │  │   context_mgr    │  │   progress.py    │
+   └─────────────────┘  └──────────────────┘  └──────────────────┘
+            │                      │                      │
+   ┌─────────────────┐  ┌──────────────────┐  ┌──────────────────┐
+   │  Safety Layer    │  │  Memory Layer    │  │  Observability   │
+   │  guardrails.py   │  │  history.py      │  │   logger.py      │
+   │  rate_limiter.py │  │  page_cache.py   │  │   trace.py       │
+   │  validator.py    │  │  data_store.py   │  │   report.py      │
+   └─────────────────┘  └──────────────────┘  └──────────────────┘
 ```
 
-## How It Works
+### DOM Simplification
 
-### 1. DOM Simplification
-
-The agent converts complex HTML into a numbered list of interactive elements:
+The agent converts complex HTML into a numbered list of interactive elements that the LLM can reason about:
 
 ```
 [1] <a href="/wiki/Main_Page"> Main page </a>
@@ -221,106 +214,103 @@ The agent converts complex HTML into a numbered list of interactive elements:
 [4] <a href="/wiki/Special:Random"> Random article </a>
 ```
 
-The LLM references elements by number: "Click element [2]", "Type 'Tokyo' into element [2]".
+The LLM references elements by number: *"Type 'Tokyo' into element [2], then click element [3]"*
 
-### 2. LLM Decision Loop
-
-At each step, the LLM receives:
-- The goal and sub-goals
-- Current page URL and title
-- Simplified DOM (interactive elements)
-- Page content summary
-- Recent action history
-- Progress estimate
-
-It responds with structured JSON containing reasoning and the next action.
-
-### 3. Safety Validation
-
-Every action passes through safety checks before execution:
-- URL allow/blocklist filtering
-- Sensitive field detection (passwords, credit cards)
-- Action parameter validation
-- Rate limiting between actions
+---
 
 ## Safety
 
+Every action passes through validation before execution:
+
+| Feature | Description |
+|---------|-------------|
+| **URL Filtering** | Block or restrict navigation to specific domains |
+| **Sensitive Fields** | Refuses to type into password, credit card, or SSN fields |
+| **Loop Detection** | Breaks out of repeated actions and page revisit loops |
+| **Step Limits** | Hard cap on total actions (default: 50) |
+| **Rate Limiting** | Configurable delay between actions |
+| **Confirmation Mode** | Optional manual approval before each action |
+
 See [docs/safety.md](docs/safety.md) for full documentation.
 
-Key safety features:
-- **URL Filtering**: Block or restrict to specific domains
-- **Sensitive Fields**: Refuses to type into password, credit card, or SSN fields
-- **Loop Detection**: Breaks out of repeated actions and page revisit loops
-- **Step Limits**: Hard cap on total actions (default: 50)
-- **Rate Limiting**: Configurable delay between actions
-- **Confirmation Mode**: Optional manual approval before each action
+---
 
-## Extending
+## Examples
 
-See [docs/extending.md](docs/extending.md) for how to:
-- Add custom browser actions
-- Implement custom safety rules
-- Use different LLM providers
-- Create custom report templates
+| Example | Description | File |
+|---------|-------------|------|
+| Wikipedia Search | Search and extract information | `examples/search_wikipedia.py` |
+| Product Finder | Find a product on a shopping site | `examples/find_product.py` |
+| Form Filler | Fill out a multi-field form | `examples/fill_form.py` |
+| Data Extraction | Extract structured data from pages | `examples/extract_data.py` |
+
+```bash
+python -m examples.search_wikipedia
+```
+
+---
 
 ## Project Structure
 
 ```
 browser-agent/
+├── cli/main.py                  # Click CLI (run, serve, info)
 ├── src/
 │   ├── agent.py                 # Main BrowserAgent orchestrator
-│   ├── config.py                # Configuration management
-│   ├── browser/                 # Browser automation layer
-│   │   ├── controller.py        # Playwright browser control
-│   │   ├── dom_parser.py        # DOM extraction & simplification
-│   │   ├── accessibility.py     # Accessibility tree extraction
-│   │   ├── screenshot.py        # Screenshot capture
-│   │   └── actions.py           # Action definitions
+│   ├── config.py                # Settings via pydantic-settings
+│   ├── browser/                 # Playwright browser automation
+│   │   ├── controller.py        #   Session lifecycle & page management
+│   │   ├── dom_parser.py        #   DOM extraction & simplification
+│   │   └── actions.py           #   Click, type, scroll, navigate, extract
 │   ├── llm/                     # LLM decision engine
-│   │   ├── decision_engine.py   # Action decision via LLM
-│   │   ├── prompts.py           # System & action prompts
-│   │   ├── output_parser.py     # JSON response parsing
-│   │   └── context_manager.py   # Context window management
-│   ├── goal/                    # Goal management
-│   │   ├── manager.py           # Goal lifecycle
-│   │   ├── detector.py          # Completion/failure detection
-│   │   └── progress.py          # Progress tracking
+│   │   ├── decision_engine.py   #   Action selection via chain-of-thought
+│   │   ├── prompts.py           #   System & action prompt templates
+│   │   └── context_manager.py   #   Context window management
+│   ├── goal/                    # Goal tracking
+│   │   ├── manager.py           #   Goal lifecycle & decomposition
+│   │   ├── detector.py          #   Completion & failure detection
+│   │   └── progress.py          #   Progress estimation & stall detection
 │   ├── safety/                  # Safety guardrails
-│   │   ├── guardrails.py        # URL & field filtering
-│   │   ├── rate_limiter.py      # Rate limiting
-│   │   └── validator.py         # Pre-action validation
-│   ├── memory/                  # Memory & context
-│   │   ├── history.py           # Action history
-│   │   ├── page_cache.py        # Page visit tracking
-│   │   └── data_store.py        # Extracted data storage
+│   │   ├── guardrails.py        #   URL & field filtering
+│   │   ├── rate_limiter.py      #   Action rate limiting
+│   │   └── validator.py         #   Pre-execution validation
+│   ├── memory/                  # State management
+│   │   ├── history.py           #   Action history tracking
+│   │   ├── page_cache.py        #   Page visit deduplication
+│   │   └── data_store.py        #   Extracted data storage
 │   ├── observability/           # Logging & reporting
-│   │   ├── logger.py            # Rich structured logging
-│   │   ├── trace.py             # Execution trace (JSON)
-│   │   ├── timeline.py          # Event timeline
-│   │   └── report.py            # HTML report generation
+│   │   ├── logger.py            #   Structured logging (structlog)
+│   │   ├── trace.py             #   Execution trace (JSON)
+│   │   └── report.py            #   HTML report generation
 │   └── api/                     # REST API
-│       ├── server.py            # FastAPI server
-│       └── schemas.py           # Request/response models
+│       ├── server.py            #   FastAPI server
+│       └── schemas.py           #   Request/response models
 ├── ui/app.py                    # Streamlit web interface
-├── cli/main.py                  # CLI tool
-├── tests/                       # Test suite
+├── tests/                       # Test suite (pytest)
 ├── examples/                    # Usage examples
-├── docs/                        # Documentation
+├── docs/                        # Architecture & safety docs
+├── images/                      # README screenshots & diagrams
 └── reports/                     # Generated reports & screenshots
 ```
 
+---
+
 ## Tech Stack
 
-- **Python 3.10+** — Core language
-- **Playwright** — Browser automation
-- **OpenAI GPT-4o** — LLM decision engine
-- **Pydantic** — Data validation and settings
-- **FastAPI** — REST API server
-- **Streamlit** — Web UI
-- **BeautifulSoup4** — HTML parsing
-- **Jinja2** — Report templating
-- **Rich** — Terminal output
-- **Click** — CLI framework
+| Component | Technology |
+|-----------|------------|
+| Language | Python 3.10+ |
+| Browser Automation | Playwright (Chromium) |
+| LLM | OpenAI GPT-4o |
+| Data Validation | Pydantic v2, pydantic-settings |
+| REST API | FastAPI + Uvicorn |
+| Web UI | Streamlit |
+| HTML Parsing | BeautifulSoup4 |
+| Report Templates | Jinja2 |
+| Logging | structlog |
+| CLI | Click |
+
+---
 
 ## Running Tests
 
@@ -328,20 +318,8 @@ browser-agent/
 pytest tests/ -v
 ```
 
-## Demo
-
-A typical session looks like this:
-
-1. **Goal**: "Find the population of Tokyo on Wikipedia"
-2. **Agent navigates** to Wikipedia's main page
-3. **Types** "Tokyo" into the search bar
-4. **Clicks** the search button
-5. **Reads** the Tokyo article page
-6. **Extracts** the population figure
-7. **Reports**: "The population of Tokyo is 13.96 million"
-
-Each step is captured with a screenshot, reasoning, and execution trace. A full HTML report with embedded screenshots is generated at the end.
+---
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT License — see [LICENSE](LICENSE) for details.
