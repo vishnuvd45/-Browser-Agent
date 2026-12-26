@@ -14,7 +14,7 @@ Give the agent a natural language goal — it opens a real browser and autonomou
 ## How It Works
 
 <p align="center">
-  <img src="images/agent_loop.png" alt="Agent Decision Loop" width="750"/>
+  <img src="images/architecture.png" alt="Agent Architecture" width="850"/>
 </p>
 
 The agent runs a continuous **observe → decide → act → check** loop:
@@ -28,19 +28,16 @@ The agent runs a continuous **observe → decide → act → check** loop:
 
 ## Screenshots
 
-### Demo Execution (Steps 1–5)
+### Demo Execution — Multi-Page Navigation
 <p align="center">
-  <img src="images/demo_run.png" alt="Demo Run — Steps 1 through 5" width="750"/>
+  <img src="images/demo_output.png" alt="Demo execution showing autonomous navigation steps" width="780"/>
 </p>
 
-### Multi-Page Navigation (Steps 6–11)
-<p align="center">
-  <img src="images/agent_steps.png" alt="Agent navigating across multiple pages" width="750"/>
-</p>
+The agent navigates Wikipedia: searches for a topic, reads the article, follows related links, navigates back, extracts headings, and scrolls — all autonomously across 11 steps in ~30 seconds.
 
 ### Goal Complete — Final Report
 <p align="center">
-  <img src="images/goal_complete.png" alt="Goal complete summary with metrics" width="750"/>
+  <img src="images/demo_result.png" alt="Goal complete summary with metrics" width="780"/>
 </p>
 
 ---
